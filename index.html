@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Furkan Casino - VIP Telegram Edition</title>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+    <style>
+        body { margin: 0; font-family: 'Segoe UI', sans-serif; background-color: #0a1f0a; color: white; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; }
+        .hidden { display: none !important; }
+        .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.95); display: flex; justify-content: center; align-items: center; z-index: 100; flex-direction: column; text-align: center; }
+        .modal { background: #1a1a1a; padding: 20px; border-radius: 15px; border: 2px solid gold; width: 90%; max-width: 400px; position: relative; }
+        input { padding: 10px; width: 85%; margin-bottom: 10px; border-radius: 5px; border: none; background: #333; color: white; }
+        button { padding: 10px 15px; cursor: pointer; background: #c0392b; border: none; font-weight: bold; border-radius: 5px; color: white; margin: 3px; transition: 0.2s; }
+        button:active { transform: scale(0.95); }
+        .gold-btn { background: #d4af37; color: black; }
+        .cards-container { display: flex; justify-content: center; align-items: center; min-height: 100px; perspective: 1000px; flex-wrap: wrap; }
+        .card-wrapper { margin: -10px 5px 0 5px; width: 60px; height: 84px; }
+        .card-img { width: 60px; border-radius: 5px; box-shadow: 2px 2px 5px rgba(0,0,0,0.5); opacity: 0; transform: translateY(-300px) rotate(45deg); transition: all 0.6s ease; }
+        .card-img.dealt { opacity: 1; transform: translateY(0) rotate(0deg); }
+        .score-box { font-weight: bold; color: gold; background: rgba(0,0,0,0.5); padding: 2px 8px; border-radius: 10px; }
+        .active-hand { border: 2px solid gold; background: rgba(255,215,0,0.1); border-radius: 10px; }
+        #boss-panel { position: fixed; top: 10px; right: 10px; background: #111; padding: 15px; border: 2px solid gold; border-radius: 10px; z-index: 200; width: 300px; max-height: 90vh; overflow-y: auto; font-size: 12px; }
+        .req-card { background: #222; padding: 8px; margin-bottom: 8px; border-left: 3px solid gold; border-radius: 4px; }
+    </style>
+</head>
+<body>
+
+    <div id="player-notif" class="overlay hidden" style="z-index: 1000;">
+        <div class="modal">
+            <h3 style="color: gold;">BOSS'TAN MESAJ</h3>
+            <div id="notif-text" style="background:#222; padding:15px; margin:10px 0; border:1px solid gold; border-radius:5px;"></div>
+            <button onclick="document.getElementById('player-notif').classList.add('hidden')">KAPAT</button>
+        </div>
+    </div>
+
+    <div id="step-login" class="overlay">
+        <div class="modal">
+            <h2 style="color: gold;">FURKAN CASINO</h2>
+            <input type="text" id="username" placeholder="İsim">
+            <input type="password" id="userpass" placeholder="Pin Kodu">
+            <button onclick="login()">GİRİŞ YAP</button>
+        </div>
+    </div>
+
+    <div id="modal-finance" class="overlay hidden">
+        <div class="modal">
+            <button onclick="closeFinance()" style="position:absolute; right:15px; top:10px; background:none; color:red; font-size:20px;">×</button>
+            <h3>Para İşlemleri</h3>
+            <div id="finance-menu">
+                <button onclick="showSubFinance('deposit')">Para Yükle</button>
+                <button onclick="showSubFinance('withdraw')">Para Çek</button>
+                <button onclick="showSubFinance('cancel')">Çekim İptal</button>
+            </div>
+            <div id="sub-deposit" class="hidden">
+                <p style="font-size: 11px;">İsim: Ahmet Furkan Süngerci<br>IBAN: TR110015700000000200673423</p>
+                <input type="number" id="dep-amt" placeholder="Miktar">
+                <button onclick="requestDeposit()">GÖNDERDİM</button>
+            </div>
+            <div id="sub-withdraw" class="hidden">
+                <input type="text" id="wit-name" placeholder="Alıcı İsim">
+                <input type="text" id="wit-iban" placeholder="IBAN">
+                <input type="number" id="wit-amt" placeholder="Miktar">
+                <button onclick="requestWithdraw()">ONAYLA</button>
+            </div>
+            <div id="sub-cancel" class="hidden"><div id="cancel-list"></div></div>
+        </div>
+    </div>
+
+    <div id="game-screen" class="hidden" style="width: 100%; max-width: 500px; text-align: center;">
+        <div style="display: flex; justify-content: space-between; padding: 10px; background: #111; border-bottom: 1px solid gold; align-items: center;">
+            <div style="text-align: left;">
+                👤 <b id="p-name"></b> | 💰 <b id="p-balance" style="color: gold;">0</b> TL<br>
+                <span style="font-size: 10px; color: #ff4d4d;">Çekimde: <b id="p-pending-wit">0</b> TL</span>
+            </div>
+            <button class="gold-btn" style="font-size: 10px;" onclick="openFinance()">PARA İŞLEMLERİ</button>
+        </div>
+        <div id="d-cards" class="cards-container" style="margin-top:10px;"></div>
+        <p>Kasa: <span id="d-score" class="score-box">0</span></p>
+        <hr style="border:0.2px solid #333; margin: 15px 0;">
+        <div id="hands-container">
+            <div id="hand-0" class="hand-box active-hand">
+                <div id="p-cards-0" class="cards-container"></div>
+                <p>Skor: <span id="p-score-0" class="score-box">0</span></p>
+            </div>
+            <div id="hand-1" class="hand-box hidden">
+                <div id="p-cards-1" class="cards-container"></div>
+                <p>2. El: <span id="p-score-1" class="score-box">0</span></p>
+            </div>
+        </div>
+        <div id="bet-area">
+            <input type="number" id="bet-val" value="20" style="width: 80px; text-align: center;">
+            <button onclick="startRound()">DAĞIT</button>
+        </div>
+        <div id="play-area" class="hidden">
+            <button onclick="hit()">KART ÇEK</button>
+            <button onclick="stay()">KAL</button>
+            <button id="btn-double" onclick="doubleDown()">2 KATI</button>
+            <button id="btn-split" onclick="split()" class="hidden">BÖL</button>
+        </div>
+    </div>
+
+    <div id="boss-panel" class="hidden">
+        <b style="color: gold;">BOSS PANEL (02122024)</b><hr>
+        <div id="req-list"></div><hr>
+        <div id="p-list"></div>
+    </div>
+
+    <script>
+        // --- TELEGRAM BİLGİLERİN İŞLENDİ ---
+        const TELEGRAM_TOKEN = "7961465239:AAEBQQ1PYSPEu55g4FtU1zBMkQpP96D0arg";
+        const CHAT_ID = "8308242743";
+
+        function sendTelegram(msg) {
+            fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage?chat_id=${CHAT_ID}&text=${encodeURIComponent(msg)}`)
+            .catch(e => console.error("Telegram Error:", e));
+        }
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCC161wM3uja4ejaDDKL5WsaCq-6m1NIA",
+            authDomain: "kankacasino.firebaseapp.com",
+            databaseURL: "https://kankacasino-default-rtdb.firebaseio.com",
+            projectId: "kankacasino",
+            storageBucket: "kankacasino.firebasestorage.app",
+            messagingSenderId: "315582036439",
+            appId: "1:315582036439:web:df0632fe913653e7533392"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        let myName = "", balance = 0, deck = [], dCards = [], dHiddenCard = null, dScore = 0;
+        let hands = [], currentHand = 0, isPlaying = false, isSplit = false;
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+        function login() {
+            myName = document.getElementById('username').value.trim();
+            let pass = document.getElementById('userpass').value.trim();
+            if(!myName) return;
+            if(myName === "02122024" && pass === "aygul") {
+                document.getElementById('boss-panel').classList.remove('hidden');
+                document.getElementById('step-login').classList.add('hidden');
+                loadBoss(); return;
+            }
+            db.ref('players/'+myName).once('value', s => {
+                const data = s.val();
+                if(!data) db.ref('players/'+myName).set({ pass, chips: 0, pendingWithdraw: 0 });
+                else if(data.pass !== pass) return alert("Hatalı Pin!");
+                sync();
+            });
+        }
+
+        function sync() {
+            document.getElementById('step-login').classList.add('hidden');
+            db.ref('players/'+myName).on('value', s => {
+                const data = s.val(); if(!data) return;
+                balance = data.chips;
+                let pending = data.pendingWithdraw || 0;
+                document.getElementById('p-balance').innerText = balance;
+                document.getElementById('p-name').innerText = myName;
+                document.getElementById('p-pending-wit').innerText = pending;
+                if(data.bossMsg) {
+                    document.getElementById('notif-text').innerText = data.bossMsg;
+                    document.getElementById('player-notif').classList.remove('hidden');
+                    db.ref('players/'+myName).update({ bossMsg: null });
+                }
+                if(balance <= 0 && pending <= 0 && !isPlaying) {
+                    alert("Bakiyeniz 0. Para yükleme talebi oluşturun.");
+                    showSubFinance('deposit'); openFinance();
+                }
+                document.getElementById('game-screen').classList.remove('hidden');
+            });
+        }
+
+        function openFinance() { document.getElementById('modal-finance').classList.remove('hidden'); }
+        function closeFinance() { document.getElementById('modal-finance').classList.add('hidden'); showSubFinance('menu'); }
+        function showSubFinance(t) {
+            ['finance-menu','sub-deposit','sub-withdraw','sub-cancel'].forEach(id => document.getElementById(id).classList.add('hidden'));
+            if(t === 'menu') document.getElementById('finance-menu').classList.remove('hidden');
+            else document.getElementById('sub-'+t).classList.remove('hidden');
+            if(t === 'cancel') {
+                db.ref('players/'+myName).once('value', s => {
+                    let amt = s.val().pendingWithdraw || 0;
+                    document.getElementById('cancel-list').innerHTML = amt > 0 ? `<p>${amt} TL Bekliyor</p><button onclick="cancelWithdraw(${amt})">İPTAL ET</button>` : "Talep yok.";
+                });
+            }
+        }
+
+        function requestDeposit() {
+            let amt = parseInt(document.getElementById('dep-amt').value);
+            if(amt > 0) {
+                db.ref('requests').push({ type: 'deposit', player: myName, amount: amt });
+                sendTelegram(`💰 YATIRIM TALEBİ!\nOyuncu: ${myName}\nMiktar: ${amt} TL\n\nPaneli kontrol et kanka!`);
+                alert("İletildi!"); closeFinance();
+            }
+        }
+
+        function requestWithdraw() {
+            let amt = parseInt(document.getElementById('wit-amt').value), n = document.getElementById('wit-name').value, i = document.getElementById('wit-iban').value;
+            if(amt > balance || amt <= 0 || !n || !i) return alert("Hatalı veya yetersiz bilgi!");
+            db.ref('players/'+myName).update({ chips: balance - amt, pendingWithdraw: amt });
+            db.ref('requests').push({ type: 'withdraw', player: myName, amount: amt, name: n, iban: i });
+            sendTelegram(`💸 ÇEKİM TALEBİ!\nOyuncu: ${myName}\nMiktar: ${amt} TL\nAlıcı: ${n}\nIBAN: ${i}`);
+            closeFinance();
+        }
+
+        function cancelWithdraw(amt) {
+            db.ref('players/'+myName).update({ chips: balance + amt, pendingWithdraw: 0 });
+            db.ref('requests').orderByChild('player').equalTo(myName).once('value', s => { s.forEach(c => { if(c.val().type === 'withdraw') c.ref.remove(); }); });
+            closeFinance();
+        }
+
+        // --- BLACKJACK MOTORU ---
+        async function startRound() {
+            let b = parseInt(document.getElementById('bet-val').value);
+            if(isNaN(b) || b <= 0 || b > balance) return alert("Yetersiz Bakiye!");
+            isPlaying = true; balance -= b;
+            db.ref('players/'+myName).update({ chips: balance });
+            deck = []; const v = ["A","2","3","4","5","6","7","8","9","10","J","Q","K"];
+            for(let i=0; i<4; i++) v.forEach(x => ["S","H","D","C"].forEach(s => deck.push(x+"-"+s)));
+            deck.sort(() => Math.random() - 0.5);
+            dCards = []; dScore = 0; dHiddenCard = null; isSplit = false; currentHand = 0;
+            hands = [{ cards: [], score: 0, bet: b, isBJ: false }];
+            document.getElementById('d-cards').innerHTML = ""; document.getElementById('p-cards-0').innerHTML = ""; document.getElementById('p-cards-1').innerHTML = "";
+            document.getElementById('hand-1').classList.add('hidden'); document.getElementById('hand-0').className = "hand-box active-hand";
+            document.getElementById('bet-area').classList.add('hidden'); document.getElementById('play-area').classList.remove('hidden');
+            document.getElementById('btn-split').classList.add('hidden'); document.getElementById('btn-double').classList.remove('hidden');
+            await draw(0); await sleep(400); await drawD(false); await sleep(400); await draw(0); await sleep(400); await drawD(true);
+            let c1 = hands[0].cards[0].split('-')[0], c2 = hands[0].cards[1].split('-')[0];
+            if(c1 === c2 && balance >= hands[0].bet) document.getElementById('btn-split').classList.remove('hidden');
+            if(hands[0].score === 21) { hands[0].isBJ = true; next(); }
+        }
+
+        async function draw(idx) {
+            const c = deck.pop(); hands[idx].cards.push(c);
+            const img = document.createElement('img'); img.className = "card-img";
+            let code = c.replace('-',''); if(code.startsWith('10')) code = '0'+code.slice(2);
+            img.src = `https://deckofcardsapi.com/static/img/${code}.png`;
+            const wrap = document.createElement('div'); wrap.className = "card-wrapper"; wrap.appendChild(img);
+            document.getElementById('p-cards-'+idx).appendChild(wrap);
+            setTimeout(() => img.classList.add('dealt'), 50); calc(idx); await sleep(600);
+        }
+
+        async function drawD(isH) {
+            const c = deck.pop(); dCards.push(c);
+            const img = document.createElement('img'); img.className = "card-img";
+            if(isH) { img.src = "https://deckofcardsapi.com/static/img/back.png"; img.id = "dealer-hidden"; dHiddenCard = c; }
+            else { let code = c.replace('-',''); if(code.startsWith('10')) code = '0'+code.slice(2); img.src = `https://deckofcardsapi.com/static/img/${code}.png`; }
+            const wrap = document.createElement('div'); wrap.className = "card-wrapper"; wrap.appendChild(img);
+            document.getElementById('d-cards').appendChild(wrap);
+            setTimeout(() => img.classList.add('dealt'), 50); calcD(true); await sleep(600);
+        }
+
+        function calc(idx) {
+            let s = 0, a = 0; hands[idx].cards.forEach(c => { let v = c.split('-')[0]; if(["J","Q","K"].includes(v)) s+=10; else if(v==="A"){ a++; s+=11; } else s+=parseInt(v); });
+            while(s > 21 && a > 0) { s-=10; a--; } hands[idx].score = s;
+            document.getElementById('p-score-'+idx).innerText = s;
+            if(s >= 21) next();
+        }
+
+        function calcD(isH) {
+            let s = 0, a = 0; let cs = isH ? [dCards[0]] : dCards;
+            cs.forEach(c => { let v = c.split('-')[0]; if(["J","Q","K"].includes(v)) s+=10; else if(v==="A"){ a++; s+=11; } else s+=parseInt(v); });
+            while(s > 21 && a > 0) { s-=10; a--; } dScore = s; document.getElementById('d-score').innerText = s;
+        }
+
+        function hit() { document.getElementById('btn-double').classList.add('hidden'); document.getElementById('btn-split').classList.add('hidden'); draw(currentHand); }
+        function stay() { next(); }
+
+        async function doubleDown() {
+            if(balance < hands[currentHand].bet) return alert("Yetersiz bakiye!");
+            balance -= hands[currentHand].bet; hands[currentHand].bet *= 2;
+            db.ref('players/'+myName).update({ chips: balance }); await draw(currentHand); if(hands[currentHand].score <= 21) next();
+        }
+
+        async function split() {
+            isSplit = true; let b = hands[0].bet; balance -= b;
+            db.ref('players/'+myName).update({ chips: balance });
+            let card = hands[0].cards.pop(); hands.push({ cards: [card], score: 0, bet: b, isBJ: false });
+            document.getElementById('p-cards-0').lastChild.remove(); document.getElementById('hand-1').classList.remove('hidden');
+            const img = document.createElement('img'); img.className = "card-img dealt";
+            let code = card.replace('-',''); if(code.startsWith('10')) code = '0'+code.slice(2);
+            img.src = `https://deckofcardsapi.com/static/img/${code}.png`;
+            const wrap = document.createElement('div'); wrap.className = "card-wrapper"; wrap.appendChild(img);
+            document.getElementById('p-cards-1').appendChild(wrap); calc(0); calc(1);
+            document.getElementById('btn-split').classList.add('hidden'); await draw(0); await draw(1);
+        }
+
+        async function next() {
+            if(isSplit && currentHand === 0) { currentHand = 1; document.getElementById('hand-0').classList.remove('active-hand'); document.getElementById('hand-1').classList.add('active-hand'); }
+            else { await dealerTurn(); }
+        }
+
+        async function dealerTurn() {
+            document.getElementById('play-area').classList.add('hidden');
+            const hImg = document.getElementById('dealer-hidden');
+            if(hImg) { 
+                let code = dHiddenCard.replace('-',''); if(code.startsWith('10')) code = '0'+code.slice(2);
+                hImg.src = `https://deckofcardsapi.com/static/img/${code}.png`; 
+            }
+            calcD(false); while(dScore < 17) { await sleep(600); await drawD(false); calcD(false); }
+            finish();
+        }
+
+        function finish() {
+            let win = 0, msg = "";
+            hands.forEach((h, i) => {
+                let lbl = isSplit ? (i+1)+". El: " : "";
+                if(h.score > 21) msg += lbl + "Battın! ";
+                else if(dScore > 21 || h.score > dScore) { win += h.bet*2; msg += lbl + "Kazandın! "; }
+                else if(h.score === dScore) { win += h.bet; msg += lbl + "Berabere! "; }
+                else msg += lbl + "Kasa Kazandı. ";
+            });
+            balance += win; db.ref('players/'+myName).update({ chips: balance }); isPlaying = false;
+            setTimeout(() => { alert(msg); document.getElementById('bet-area').classList.remove('hidden'); }, 600);
+        }
+
+        // --- BOSS ENGINE ---
+        function loadBoss() {
+            db.ref('requests').on('value', s => {
+                const list = document.getElementById('req-list'); list.innerHTML = "<b>TALEPLER:</b>";
+                s.forEach(c => {
+                    const r = c.val(); let info = r.type === 'withdraw' ? `<br>👤 ${r.name}<br>💳 ${r.iban}` : '';
+                    const d = document.createElement('div'); d.className = "req-card";
+                    d.innerHTML = `<b>${r.player}</b>: ${r.amount} TL (${r.type})${info}<br><button class="gold-btn" onclick="processReq('${c.key}', 'approve')">ONAY</button><button onclick="processReq('${c.key}', 'reject')">RED</button>`;
+                    list.appendChild(d);
+                });
+            });
+            db.ref('players').on('value', s => {
+                const list = document.getElementById('p-list'); list.innerHTML = "<b>OYUNCULAR:</b>";
+                s.forEach(c => { list.innerHTML += `<div style="padding:5px; border-bottom:1px solid #333">${c.key}: ${c.val().chips} TL <button style="font-size:10px" onclick="deleteP('${c.key}')">SİL</button></div>`; });
+            });
+        }
+        function processReq(key, action) {
+            let msg = prompt(action === 'approve' ? "Onay Mesajı:" : "Red Sebebi:");
+            db.ref('requests/'+key).once('value', s => {
+                const r = s.val();
+                db.ref('players/'+r.player).once('value', ps => {
+                    let update = { bossMsg: msg || (action==='approve' ? "İşleminiz onaylandı." : "İşleminiz reddedildi.") };
+                    if(action === 'approve') { if(r.type === 'deposit') update.chips = (ps.val().chips || 0) + r.amount; else update.pendingWithdraw = 0; }
+                    else { if(r.type === 'withdraw') { update.chips = (ps.val().chips || 0) + r.amount; update.pendingWithdraw = 0; } }
+                    db.ref('players/'+r.player).update(update); db.ref('requests/'+key).remove();
+                });
+            });
+        }
+        function deleteP(id) { if(confirm(id + " silinsin mi?")) db.ref('players/'+id).remove(); }
+    </script>
+</body>
+</html>
